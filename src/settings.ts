@@ -3,7 +3,7 @@ import type BetterMdDiff from './main';
 import { DEFAULT_SETTINGS, SETTING_LIMITS } from './options';
 import { t, type MessageKey } from './i18n';
 
-type ToggleKey = 'showMarkers' | 'inlineHighlights' | 'showWhitespace' | 'followEditor' | 'followNavigation';
+type ToggleKey = 'showMarkers' | 'inlineHighlights' | 'showWhitespace' | 'ignoreTablePadding' | 'followEditor' | 'followNavigation';
 type SettingRow = { name: string; desc: string } & ({ render: (setting: Setting) => void } | { render?: never });
 type SettingSection = { type: 'group'; heading: string; items: SettingRow[] };
 
@@ -37,6 +37,7 @@ export class DiffSettingTab extends PluginSettingTab {
         slider('contextLines', '上下文行数', '每处改动周围展示的未修改行数；仅影响阅读，不改变逐项还原范围。0 表示只显示改动。', t('行')),
         toggle('inlineHighlights', '突出变化字词', '使用更深的红绿底色标出变化字词；关闭不影响整行增删底色和旧新行配对。'),
         toggle('showWhitespace', '显示变化空白符', '变化空格显示 ·，Tab 显示 →，空行显示提示；复制仍得到原始 Markdown。'),
+        toggle('ignoreTablePadding', '忽略表格对齐填充', '比较 Markdown 表格时忽略补齐列宽的空格与拉长的分隔线；不修改编辑器或源文件，仅降噪差异显示。'),
       ] },
       { type: 'group', heading: t('定位联动'), items: [
         toggle('followEditor', '左侧选行定位右侧', '只联动已打开的面板，必要时滚动但不强制居中；不抢编辑焦点，也不会自动打开面板。'),

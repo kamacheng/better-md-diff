@@ -56,7 +56,7 @@ export class BackgroundDiff {
     const job: Job = {
       request: {
         id: ++this.nextId, before, after, context,
-        limits: { maxFileMiB: limits.maxFileMiB, maxLines: limits.maxLines },
+        limits: { maxFileMiB: limits.maxFileMiB, maxLines: limits.maxLines, ignoreTablePadding: Boolean(limits.ignoreTablePadding) },
       },
       signal, resolve, reject,
       abort: () => {

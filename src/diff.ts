@@ -1,5 +1,6 @@
 import { DefaultLinesDiffComputer, type DetailedLineRangeMapping, type RangeMapping } from 'vscode-diff';
 import { LocalizedError, t } from './i18n';
+import { canonicalizeMarkdownTables, mapCanonicalRangeToRaw, type CanonicalLineMap } from './table-normalize';
 
 import { DEFAULT_SETTINGS, type DocumentLimits } from './options';
 export type ChangeKind = 'added' | 'deleted' | 'modified';
@@ -61,7 +62,7 @@ export function computeDiff(before: string, after: string, contextLines = 3, lim
   assertTextSize(after, limits);
   before = normalizeText(before);
   after = normalizeText(after);
-  const { parts, mappings } = computeLineParts(before, after, maxComputationTimeMs);
+  const { parts, mappings, oldMaps, newMaps, oldCompare, newCompare } = computeLineParts(before, after, maxComputationTimeMs, Boolean(limits.ignoreTablePadding));
 
   const rows: DiffRow[] = [];
   const changes: LineChange[] = [];
@@ -95,7 +96,7 @@ export function computeDiff(before: string, after: string, contextLines = 3, lim
     }
   }
   flush();
-  annotateRows(rows, mappings);
+  annotateRows(rows, mappings, oldMaps, newMaps, oldCompare, newCompare);
 
   const ranges: { from: number; to: number }[] = [];
   rows.forEach((row, index) => {
@@ -124,9 +125,24 @@ export function computeDiff(before: string, after: string, contextLines = 3, lim
 const diffComputer = new DefaultLinesDiffComputer();
 interface LinePart { kind: DiffRow['kind']; lines: string[] }
 
+interface LinePartsResult {
+  parts: LinePart[];
+  mappings: readonly DetailedLineRangeMapping[];
+  oldMaps?: (CanonicalLineMap | undefined)[];
+  newMaps?: (CanonicalLineMap | undefined)[];
+  oldCompare: readonly string[];
+  newCompare: readonly string[];
+}
+
 /** Adapt VS Code's one-based editor ranges to physical lines, retaining each LF. */
-function computeLineParts(before: string, after: string, maxComputationTimeMs: number): { parts: LinePart[]; mappings: readonly DetailedLineRangeMapping[] } {
-  const diff = diffComputer.computeDiff(before.split('\n'), after.split('\n'), {
+function computeLineParts(before: string, after: string, maxComputationTimeMs: number, ignoreTablePadding: boolean): LinePartsResult {
+  const beforeRaw = before.split('\n');
+  const afterRaw = after.split('\n');
+  const oldCanonical = ignoreTablePadding ? canonicalizeMarkdownTables(beforeRaw) : undefined;
+  const newCanonical = ignoreTablePadding ? canonicalizeMarkdownTables(afterRaw) : undefined;
+  const oldCompare = oldCanonical ? oldCanonical.lines : beforeRaw;
+  const newCompare = newCanonical ? newCanonical.lines : afterRaw;
+  const diff = diffComputer.computeDiff(oldCompare, newCompare, {
     ignoreTrimWhitespace: false, computeMoves: false, maxComputationTimeMs,
   });
   // The library can return a coarser result on timeout. Never expose it as a
@@ -144,9 +160,13 @@ function computeLineParts(before: string, after: string, maxComputationTimeMs: n
     for (; oldCursor < oldTo && newCursor < newTo; oldCursor++, newCursor++) {
       // Only compare the line pairs supplied by the engine. The editor's final
       // empty line is not a physical line; an EOF newline change must remain an edit.
-      if (oldLines[oldCursor] !== newLines[newCursor]) continue;
+      const exact = oldLines[oldCursor] === newLines[newCursor];
+      const sameTable = ignoreTablePadding && !exact
+        && oldCompare[oldCursor] === newCompare[newCursor]
+        && oldLines[oldCursor]!.endsWith('\n') === newLines[newCursor]!.endsWith('\n');
+      if (!exact && !sameTable) continue;
       editsUntil(oldCursor, newCursor);
-      parts.push({ kind: 'context', lines: [oldLines[oldCursor]!] });
+      parts.push({ kind: 'context', lines: [sameTable ? newLines[newCursor]! : oldLines[oldCursor]!] });
       oldFrom = oldCursor + 1;
       newFrom = newCursor + 1;
     }
@@ -158,11 +178,18 @@ function computeLineParts(before: string, after: string, maxComputationTimeMs: n
   }
   commonUntil(oldLines.length, newLines.length);
   editsUntil(oldLines.length, newLines.length);
-  return { parts, mappings: diff.changes };
+  return { parts, mappings: diff.changes, oldMaps: oldCanonical?.maps, newMaps: newCanonical?.maps, oldCompare, newCompare };
 }
 
 /** Project upstream character mappings; never run another matcher in the view. */
-function annotateRows(rows: DiffRow[], mappings: readonly DetailedLineRangeMapping[]): void {
+function annotateRows(
+  rows: DiffRow[],
+  mappings: readonly DetailedLineRangeMapping[],
+  oldMaps?: (CanonicalLineMap | undefined)[],
+  newMaps?: (CanonicalLineMap | undefined)[],
+  oldCompare?: readonly string[],
+  newCompare?: readonly string[],
+): void {
   const oldRows = new Map<number, DiffRow>(), newRows = new Map<number, DiffRow>();
   const spans = new Map<DiffRow, { from: number; to: number }[]>();
   const pairs = new Map<DiffRow, DiffRow | null>();
@@ -172,13 +199,17 @@ function annotateRows(rows: DiffRow[], mappings: readonly DetailedLineRangeMappi
     if (row.newLine !== null) newRows.set(row.newLine, row);
     spans.set(row, []);
   }
-  const mark = (range: RangeMapping['originalRange'], side: Map<number, DiffRow>) => {
+  const mark = (range: RangeMapping['originalRange'], side: Map<number, DiffRow>, maps?: (CanonicalLineMap | undefined)[], compare?: readonly string[]) => {
     for (let line = range.startLineNumber; line <= range.endLineNumber; line++) {
       const row = side.get(line);
       if (!row) continue;
+      const lineLength = compare?.[line - 1]?.length ?? row.text.length;
       const from = line === range.startLineNumber ? range.startColumn - 1 : 0;
-      const to = line === range.endLineNumber ? range.endColumn - 1 : row.text.length;
-      if (from < to) spans.get(row)!.push({ from, to });
+      const to = line === range.endLineNumber ? range.endColumn - 1 : lineLength;
+      if (from >= to) continue;
+      const map = maps?.[line - 1];
+      const mapped = map ? mapCanonicalRangeToRaw(map, from, to) : { from, to };
+      if (mapped && mapped.from < mapped.to) spans.get(row)!.push(mapped);
     }
   };
   const pair = (oldLine: number, newLine: number) => {
@@ -191,13 +222,13 @@ function annotateRows(rows: DiffRow[], mappings: readonly DetailedLineRangeMappi
   };
   for (const mapping of mappings) {
     for (const { originalRange: old, modifiedRange: added } of mapping.innerChanges!) {
-      mark(old, oldRows);
-      mark(added, newRows);
+      mark(old, oldRows, oldMaps, oldCompare);
+      mark(added, newRows, newMaps, newCompare);
       if ((old.startLineNumber === old.endLineNumber && added.startLineNumber === added.endLineNumber)
         || (old.startColumn > 1 && added.startColumn > 1)) pair(old.startLineNumber, added.startLineNumber);
       // A common suffix can identify a row after an inserted/deleted line.
-      if (old.endColumn <= (oldRows.get(old.endLineNumber)?.text.length ?? 0)
-        && added.endColumn <= (newRows.get(added.endLineNumber)?.text.length ?? 0)) pair(old.endLineNumber, added.endLineNumber);
+      if (old.endColumn <= (oldCompare?.[old.endLineNumber - 1]?.length ?? oldRows.get(old.endLineNumber)?.text.length ?? 0)
+        && added.endColumn <= (newCompare?.[added.endLineNumber - 1]?.length ?? newRows.get(added.endLineNumber)?.text.length ?? 0)) pair(old.endLineNumber, added.endLineNumber);
     }
   }
   for (const [row, ranges] of spans) row.inlineChanges = Object.freeze(ranges.map(range => Object.freeze(range)));

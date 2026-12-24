@@ -10,7 +10,7 @@ describe('settings defaults and validation', () => {
     expect(normalizeSettings({ gitPath: ' custom-git ', showMarkers: false })).toEqual({ ...DEFAULT_SETTINGS, gitPath: 'custom-git', showMarkers: false });
   });
   it('accepts independent display, navigation and refresh controls', () => {
-    const options = { ...DEFAULT_SETTINGS, fontSize: 18, contextLines: 0, inlineHighlights: false, showWhitespace: false, followEditor: false, followNavigation: false, editDelayMs: 500, gitPollSeconds: 30 };
+    const options = { ...DEFAULT_SETTINGS, fontSize: 18, contextLines: 0, inlineHighlights: false, showWhitespace: false, ignoreTablePadding: false, followEditor: false, followNavigation: false, editDelayMs: 500, gitPollSeconds: 30 };
     expect(normalizeSettings(options)).toEqual(options);
   });
   it('persists configurable document limits and rejects invalid values', () => {

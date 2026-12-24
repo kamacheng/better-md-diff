@@ -36,7 +36,7 @@ export class DiffStore {
   constructor(private readonly readBaseline: (path: string) => Promise<GitBaseline>, private contextLines = 3,
     limits: DocumentLimits = DEFAULT_SETTINGS,
     private readonly calculate: DiffComputation = (before, after, context, limits) => computeDiff(before, after, context, limits)) {
-    this.limits = { maxFileMiB: limits.maxFileMiB, maxLines: limits.maxLines };
+    this.limits = { maxFileMiB: limits.maxFileMiB, maxLines: limits.maxLines, ignoreTablePadding: Boolean(limits.ignoreTablePadding) };
   }
 
   get(path: string): DiffState | undefined { return this.states.get(path); }
@@ -113,9 +113,17 @@ export class DiffStore {
 
   async updatePresentation(contextLines: number, limits: DocumentLimits = this.limits): Promise<void> {
     if (this.disposed) return;
-    const changed = contextLines !== this.contextLines || limits.maxFileMiB !== this.limits.maxFileMiB || limits.maxLines !== this.limits.maxLines;
+    const nextLimits: DocumentLimits = {
+      maxFileMiB: limits.maxFileMiB,
+      maxLines: limits.maxLines,
+      ignoreTablePadding: Boolean(limits.ignoreTablePadding),
+    };
+    const changed = contextLines !== this.contextLines
+      || nextLimits.maxFileMiB !== this.limits.maxFileMiB
+      || nextLimits.maxLines !== this.limits.maxLines
+      || nextLimits.ignoreTablePadding !== this.limits.ignoreTablePadding;
     this.contextLines = contextLines;
-    this.limits = { maxFileMiB: limits.maxFileMiB, maxLines: limits.maxLines };
+    this.limits = nextLimits;
     if (changed) this.presentation++;
     const updates: Promise<void>[] = [];
     for (const [path, state] of this.states) {

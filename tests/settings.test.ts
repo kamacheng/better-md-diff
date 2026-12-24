@@ -42,7 +42,7 @@ describe('searchable settings with legacy support', () => {
       }
     }
     const inputs = tab.containerEl.querySelectorAll('input');
-    expect(inputs).toHaveLength(12);
+    expect(inputs).toHaveLength(13);
     const toggle = tab.containerEl.querySelector<HTMLInputElement>('input[type=checkbox]')!;
     expect(toggle.checked).toBe(true);
     toggle.checked = false; toggle.dispatchEvent(new Event('change'));
@@ -71,7 +71,7 @@ describe('searchable settings with legacy support', () => {
     const definitions = tab.getSettingDefinitions();
     expect(definitions.map((group) => group.heading)).toEqual(['显示与排版', '定位联动', '刷新节奏', 'Git 与还原']);
     expect(definitions.flatMap((group) => group.items.map((item) => item.name))).toEqual([
-      '在编辑正文显示差异标记', '差异面板字号', '上下文行数', '突出变化字词', '显示变化空白符',
+      '在编辑正文显示差异标记', '差异面板字号', '上下文行数', '突出变化字词', '显示变化空白符', '忽略表格对齐填充',
       '左侧选行定位右侧', '主动导航定位原文', '编辑后刷新延迟', 'Git 变化检测间隔',
       '文档大小上限', '文档行数上限', 'Git 可执行文件', '还原安全说明',
     ]);

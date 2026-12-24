@@ -16,6 +16,8 @@ export const ENGLISH = {
   '使用更深的红绿底色标出变化字词；关闭不影响整行增删底色和旧新行配对。': 'Use deeper red and green highlights for changed text. Disabling this keeps line highlights and old/new pairing.',
   '显示变化空白符': 'Show changed whitespace',
   '变化空格显示 ·，Tab 显示 →，空行显示提示；复制仍得到原始 Markdown。': 'Show changed spaces as ·, tabs as →, and label empty lines. Copying still yields original Markdown.',
+  '忽略表格对齐填充': 'Ignore Markdown table alignment padding',
+  '比较 Markdown 表格时忽略补齐列宽的空格与拉长的分隔线；不修改编辑器或源文件，仅降噪差异显示。': 'Ignore table column-padding spaces and stretched separator dashes when diffing. This only filters diff display without modifying the editor.',
   '定位联动': 'Navigation',
   '左侧选行定位右侧': 'Follow editor selection',
   '只联动已打开的面板，必要时滚动但不强制居中；不抢编辑焦点，也不会自动打开面板。': 'Follow the editor in an already open panel, scrolling only when needed without forced centering, taking focus or opening a panel automatically.',
