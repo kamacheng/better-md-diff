@@ -1,0 +1,6 @@
+{
+  "before": "Alpha\n\nBeta\n\nGamma\n",
+  "after": "1Alpha\n1\n1Beta\n\n1Gamma\n",
+  "restoreFirst": "Alpha\n\n1Gamma\n",
+  "restoreSecond": "1Alpha\n1\n1Beta\n\nBeta\n\nGamma\n"
+}

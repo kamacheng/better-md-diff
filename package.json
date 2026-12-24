@@ -26,7 +26,7 @@
     "check:release": "node scripts/check-release.mjs"
   },
   "dependencies": {
-    "diff": "^9.0.0"
+    "vscode-diff": "3.0.1"
   },
   "overrides": {
     "eslint-plugin-obsidianmd": {

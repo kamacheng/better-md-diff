@@ -18,9 +18,9 @@ export const ENGLISH = {
   '变化空格显示 ·，Tab 显示 →，空行显示提示；复制仍得到原始 Markdown。': 'Show changed spaces as ·, tabs as →, and label empty lines. Copying still yields original Markdown.',
   '定位联动': 'Navigation',
   '左侧选行定位右侧': 'Follow editor selection',
-  '只联动已打开的面板，不抢编辑焦点，也不会自动打开面板。': 'Follow the editor in an already open panel without taking focus or opening a panel automatically.',
-  '右侧导航定位原文': 'Follow panel navigation in the editor',
-  '点击上一处/下一处、区块标题或改动行号时，同步定位原文；已显示的文档保持原模式和按钮焦点。': 'Previous/next buttons, block headings and changed line numbers also reveal the source. Visible documents keep their mode and button focus.',
+  '只联动已打开的面板，必要时滚动但不强制居中；不抢编辑焦点，也不会自动打开面板。': 'Follow the editor in an already open panel, scrolling only when needed without forced centering, taking focus or opening a panel automatically.',
+  '主动导航定位原文': 'Follow active navigation in the editor',
+  '点击编辑区旗标、上一处/下一处、区块标题或改动行号时，居中定位原文；已显示的文档保持原模式和按钮焦点。': 'Editor flags, previous/next buttons, block headings and changed line numbers also center the source. Visible documents keep their mode and button focus.',
   '刷新节奏': 'Refresh',
   '编辑后刷新延迟': 'Refresh delay after editing',
   '最后一次编辑后等待多久更新差异；数值越小，刷新越及时。': 'Delay after the last edit before updating the diff. Lower values refresh sooner.',
@@ -49,7 +49,7 @@ export const ENGLISH = {
   '当前内容': 'Current content',
   '新纳入文件': 'Newly tracked',
   '阅读说明': 'Reading guide',
-  '左侧旗标 +n、~n 表示当前新增、修改的行数，细线标出范围；−n 表示旧文删除行数，仅标记删除边界。渲染或折叠块显示首项旗标，具体范围见右侧。': 'Editor flags +n and ~n count current added or modified lines; rails show their ranges. −n counts deleted old lines and marks only their boundary. Rendered or folded blocks show the first change flag; see the diff panel for exact ranges.',
+  '左侧旗标 +n、~n 表示当前新增、修改的行数：单行只显示旗标，多行用连续细线标出范围；−n 只标记旧文删除边界。完整覆盖的渲染或折叠块延续同一范围；部分覆盖或多项改动显示块提示，精确范围见右侧。': 'Editor flags +n and ~n count current added or modified lines: single-line changes use a flag; multi-line ranges have continuous rails. −n marks only an old-content deletion boundary. Fully covered rendered or folded blocks continue the same range; partial or mixed blocks use a block hint. See the panel for exact ranges.',
   '关闭': 'Close',
   '变更导航': 'Change navigation',
   '新增 {added} 行，删除 {deleted} 行': '{added} added lines, {deleted} deleted lines',
@@ -61,7 +61,6 @@ export const ENGLISH = {
   '正文可选中复制。': 'Select text to copy original Markdown.',
   '点击区块标题选中第一项改动；点击改动行号精确选中该项。开启原文联动时同步定位左侧；正文仍可拖选复制，行尾箭头仅还原该项。': 'Click a block heading to select its first change, or a changed line number to select that change. Source navigation follows the navigation preference; body text remains selectable, and each restore arrow affects only its own change.',
   '{label}：定位此区块的第一项改动': '{label}: Go to the first change in this block',
-  '部分变更较大，已回退为整行高亮；完整增删内容仍保留。': 'Some changes exceed the refinement budget and use whole-line highlights. All added and deleted content is retained.',
   '与 HEAD 一致': 'Matches HEAD',
   '继续编辑此文档，差异会自动显示在这里。': 'Keep editing this note. Changes will appear here automatically.',
   '当前第 {from} 行': 'Current line {from}',
@@ -72,11 +71,10 @@ export const ENGLISH = {
   '还原第 {index} 项：{range}': 'Restore change {index}: {range}',
   '定位第 {index} 项改动：{range}': 'Reveal change {index} in the editor: {range}',
   '还原这一项改动？': 'Restore this change?',
-  '仅还原这一项：撤销 {added} 行新增，恢复 {deleted} 行删除。其他改动不受影响。': 'Restore only this change: remove {added} added lines and recover {deleted} deleted lines. All other changes stay untouched.',
+  '按下方 HEAD 内容还原此范围：撤销 {added} 行新增，恢复 {deleted} 行删除。请核对完整预览；此范围不一定对应一个段落。': 'Restore this range to the HEAD content below: remove {added} added lines and recover {deleted} deleted lines. Check the full preview; this range may not correspond to a single paragraph.',
   '还原后（HEAD）': 'After restoration (HEAD)',
   '无内容': 'No content',
-  '预览已截断；仍将还原上述完整范围。': 'Preview truncated. Restoration still applies to the full range shown above.',
-  '连续增删是一项改动；每项独立还原，上下文只用于阅读。': 'Contiguous changes form one item. Restore items independently; context is for reading only.',
+  '改动项沿用 VS Code 的文本匹配与分组，不代表段落身份。还原会将该项当前范围替换为预览中的 HEAD 内容；上下文只用于阅读。': 'Changes follow VS Code text matching and grouping, not paragraph identity. Restoration replaces the current range with the previewed HEAD content; context is for reading only.',
   '{range} · 1 处改动': '{range} · 1 change',
   '{range} · {count} 处改动': '{range} · {count} changes',
   '当前 {from} 行': 'Current line {from}',
@@ -152,6 +150,8 @@ export const ENGLISH = {
   '文档行数上限': 'Document line limit',
   '分别限制 HEAD 与当前内容，末尾换行后的空行也计入。提高上限不保证大型差异一定能完成计算。': 'Applies separately to HEAD and current content, including the empty line after a final newline. Raising this limit does not guarantee completion of large diffs.',
   '该文件包含二进制内容，无法作为 Markdown 比较。': 'This file contains binary content and cannot be compared as Markdown.',
+  '正在计算差异…': 'Calculating differences…',
+  '后台差异计算失败，请刷新重试。': 'Background diff calculation failed. Refresh to try again.',
   '差异计算超时，请缩小文档或变更范围后重试。': 'Diff calculation timed out. Reduce the document or change size and try again.',
 } as const;
 
@@ -173,6 +173,6 @@ export function t(key: MessageKey, values: Record<string, string | number> = {})
 
 /** Retain the key, not translated text, so already displayed errors switch immediately. */
 export class LocalizedError extends Error {
-  constructor(private key: MessageKey, private values: Record<string, string | number> = {}) { super(); }
+  constructor(readonly key: MessageKey, readonly values: Record<string, string | number> = {}) { super(); }
   get message(): string { return t(this.key, this.values); }
 }

@@ -4,6 +4,7 @@ import { executeChangeRevert, prepareChangeRevert, type RevertEdit } from '../sr
 import type { GitBaseline } from '../src/git';
 import type { ReadyDiffState } from '../src/store';
 import paragraphs from './fixtures/blank-alignment.json';
+import native from './fixtures/native-boundaries.json';
 
 function snapshot(before: string, current: string, context = 3): ReadyDiffState {
   return { status: 'ready', path: 'test.md', current: normalizeText(current), baseline: { content: before, head: 'head-a', isNew: false }, diff: computeDiff(before, current, context) };
@@ -36,7 +37,8 @@ describe('independent change restoration', () => {
     ['alpha\nbeta\n', 'new\nbeta\n'], ['alpha\n', 'alpha\nnew\n'],
     ['alpha\nbeta\n', 'alpha\n'], ['alpha\nbeta', 'alpha\n'],
     ['alpha', 'alpha\n'], ['alpha\n', 'alpha'], ['alpha\n', ''],
-    ['', 'new file\n'], ['\n\n', '\n'],
+    ['', 'new file\n'], ['\n\n', '\n'], ['\n', ''], ['a', 'a\nb'],
+    ['a\nb\n', 'a'], ['a\n\nb', 'a\n\n'], ['a\nb', 'a\nb\n\n'],
     ['中文 👩‍💻\n最后一行', '中文 🧪\n增加\n最后一行\n'],
   ])('restores %j from %j, including EOF and empty documents', (before, current) => {
     expect(revertAll(before, current)).toBe(before);
@@ -54,6 +56,13 @@ describe('independent change restoration', () => {
       expect(apply(current, second)).toBe([...paragraphs.after.slice(0, 6), ...paragraphs.before.slice(6)].join(eol));
       expect(apply(current, [...first, ...second])).toBe(paragraphs.before.join(eol));
     }
+  });
+
+  it.each([0, 3, 10])('restores the exact native scope even when it crosses paragraph identities (context=%i)', (context) => {
+    const state = snapshot(native.before, native.after, context);
+    expect(apply(native.after, prepareChangeRevert(state, state.diff.changes[0]!, native.after, state.baseline))).toBe(native.restoreFirst);
+    expect(apply(native.after, prepareChangeRevert(state, state.diff.changes[1]!, native.after, state.baseline))).toBe(native.restoreSecond);
+    expect(revertAll(native.before, native.after, context)).toBe(native.before);
   });
 
   it('keeps contiguous old/new replacement rows together as one operation', () => {

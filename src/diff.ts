@@ -1,4 +1,4 @@
-import { diffChars, diffLines, type Change } from 'diff';
+import { DefaultLinesDiffComputer, type DetailedLineRangeMapping, type RangeMapping } from 'vscode-diff';
 import { LocalizedError, t } from './i18n';
 
 import { DEFAULT_SETTINGS, type DocumentLimits } from './options';
@@ -10,6 +10,10 @@ export interface DiffRow {
   oldLine: number | null;
   newLine: number | null;
   noNewline: boolean;
+  /** Upstream UTF-16 column ranges, zero-based and end-exclusive. */
+  inlineChanges?: readonly Readonly<{ from: number; to: number }>[];
+  /** Opposite-side line identified by upstream mapping boundaries, for display only. */
+  pairedLine?: number;
 }
 
 export interface LineChange {
@@ -45,21 +49,19 @@ export function assertTextSize(text: string, limits: DocumentLimits = DEFAULT_SE
   let lines = 1;
   // Count without allocating an array containing every line of a large document.
   for (let i = 0; i < text.length && lines <= limits.maxLines; i++) if (text.charCodeAt(i) === 10) lines++;
-  if (Buffer.byteLength(text, 'utf8') > limits.maxFileMiB * 1024 * 1024 || lines > limits.maxLines) {
+  if (new TextEncoder().encode(text).byteLength > limits.maxFileMiB * 1024 * 1024 || lines > limits.maxLines) {
     throw new LocalizedError('文档过大：当前上限为 {size} MiB、{lines} 行，可在插件设置中调整。', { size: limits.maxFileMiB, lines: limits.maxLines });
   }
   if (text.includes('\0')) throw new LocalizedError('该文件包含二进制内容，无法作为 Markdown 比较。');
 }
 
-export function computeDiff(before: string, after: string, contextLines = 3, limits: DocumentLimits = DEFAULT_SETTINGS): DocumentDiff {
+/** Synchronous callers retain a short deadline; only the worker uses a longer budget. */
+export function computeDiff(before: string, after: string, contextLines = 3, limits: DocumentLimits = DEFAULT_SETTINGS, maxComputationTimeMs = 200): DocumentDiff {
   assertTextSize(before, limits);
   assertTextSize(after, limits);
   before = normalizeText(before);
   after = normalizeText(after);
-  const deadline = Date.now() + 200;
-  let parts = diffLines(before, after, { timeout: 200 });
-  if (!parts) throw new LocalizedError('差异计算超时，请缩小文档或变更范围后重试。');
-  parts = alignBlankLines(parts, deadline);
+  const { parts, mappings } = computeLineParts(before, after, maxComputationTimeMs);
 
   const rows: DiffRow[] = [];
   const changes: LineChange[] = [];
@@ -75,26 +77,25 @@ export function computeDiff(before: string, after: string, contextLines = 3, lim
     pending = undefined;
   };
 
-  for (const part of parts) {
-    if (!part.added && !part.removed) flush();
+  for (const { kind, lines } of parts) {
+    if (kind === 'context') flush();
     else pending ??= { kind: 'added', from: newLine - 1, to: newLine - 1, added: 0, deleted: 0, rows: [] };
-    const lines = part.value.match(/[^\n]*\n|[^\n]+$/g) ?? [];
     for (const line of lines) {
-      const kind = part.added ? 'added' : part.removed ? 'deleted' : 'context';
       const row: DiffRow = {
         kind,
         text: line.endsWith('\n') ? line.slice(0, -1) : line,
-        oldLine: part.added ? null : oldLine++,
-        newLine: part.removed ? null : newLine++,
+        oldLine: kind === 'added' ? null : oldLine++,
+        newLine: kind === 'deleted' ? null : newLine++,
         noNewline: !line.endsWith('\n'),
       };
       rows.push(row);
       if (kind !== 'context') pending!.rows.push(row);
-      if (part.added) { added++; pending!.added++; pending!.to++; }
-      if (part.removed) { deleted++; pending!.deleted++; }
+      if (kind === 'added') { added++; pending!.added++; pending!.to++; }
+      if (kind === 'deleted') { deleted++; pending!.deleted++; }
     }
   }
   flush();
+  annotateRows(rows, mappings);
 
   const ranges: { from: number; to: number }[] = [];
   rows.forEach((row, index) => {
@@ -120,75 +121,89 @@ export function computeDiff(before: string, after: string, contextLines = 3, lim
   return { changes, hunks, added, deleted, lineCount };
 }
 
-/** Nonblank common text stays fixed; only ambiguous whitespace-separated edits are refined. */
-function alignBlankLines(parts: Change[], deadline: number): Change[] {
-  const result: Change[] = [];
-  let block: Change[] = [];
-  for (const part of parts) {
-    if (!part.added && !part.removed && /\S/.test(part.value)) {
-      result.push(...refineBlankBlock(block, deadline), part);
-      block = [];
-    } else block.push(part);
-  }
-  result.push(...refineBlankBlock(block, deadline));
-  return result;
-}
+const diffComputer = new DefaultLinesDiffComputer();
+interface LinePart { kind: DiffRow['kind']; lines: string[] }
 
-function refineBlankBlock(block: Change[], deadline: number): Change[] {
-  const common = block.reduce((count, part) => count + (!part.added && !part.removed ? part.count : 0), 0);
-  if (!common || !block.some((part) => part.added) || !block.some((part) => part.removed)
-    || block.reduce((size, part) => size + part.value.length, 0) > 20_000 || Date.now() >= deadline) return block;
-  const before = block.filter((part) => !part.added).map((part) => part.value).join('');
-  const after = block.filter((part) => !part.removed).map((part) => part.value).join('');
-  const characters = diffChars(before, after, { timeout: Math.max(1, deadline - Date.now()) });
-  if (!characters) return block;
-  // Move a shared newline past an inserted/deleted line ending. Otherwise its
-  // first newline can consume the old blank-line anchor ("new text\n" + "\n").
-  for (let i = 1; i + 1 < characters.length; i++) {
-    const previous = characters[i - 1]!, edit = characters[i]!, next = characters[i + 1]!;
-    if ((edit.added || edit.removed) && !previous.added && !previous.removed && !next.added && !next.removed
-      && previous.value.endsWith('\n') && edit.value.endsWith('\n')) {
-      previous.value = previous.value.slice(0, -1); previous.count--;
-      edit.value = '\n' + edit.value.slice(0, -1);
-      next.value = '\n' + next.value; next.count++;
-    }
-  }
+/** Adapt VS Code's one-based editor ranges to physical lines, retaining each LF. */
+function computeLineParts(before: string, after: string, maxComputationTimeMs: number): { parts: LinePart[]; mappings: readonly DetailedLineRangeMapping[] } {
+  const diff = diffComputer.computeDiff(before.split('\n'), after.split('\n'), {
+    ignoreTrimWhitespace: false, computeMoves: false, maxComputationTimeMs,
+  });
+  // The library can return a coarser result on timeout. Never expose it as a
+  // precise restoration scope, and do not fall back to another alignment policy.
+  if (diff.hitTimeout) throw new LocalizedError('差异计算超时，请缩小文档或变更范围后重试。');
   const oldLines = before.match(/[^\n]*\n|[^\n]+$/g) ?? [];
   const newLines = after.match(/[^\n]*\n|[^\n]+$/g) ?? [];
-  const newStarts = new Map<number, number>();
-  let offset = 0;
-  newLines.forEach((line, index) => { newStarts.set(offset, index); offset += line.length; });
-
-  // A character match is a line anchor only if it covers both exact, complete lines.
-  // In particular, the newline after an inserted "1" is not an unchanged blank line.
-  const anchors: [number, number][] = [];
-  let oldOffset = 0, newOffset = 0, oldIndex = 0, oldStart = 0;
-  for (const part of characters) {
-    const oldEnd = oldOffset + (part.added ? 0 : part.value.length);
-    if (!part.added && !part.removed) {
-      while (oldIndex < oldLines.length && oldStart < oldOffset) oldStart += oldLines[oldIndex++]!.length;
-      while (oldIndex < oldLines.length && oldStart + oldLines[oldIndex]!.length <= oldEnd) {
-        const newIndex = newStarts.get(newOffset + oldStart - oldOffset);
-        if (newIndex !== undefined && oldLines[oldIndex] === newLines[newIndex]) anchors.push([oldIndex, newIndex]);
-        oldStart += oldLines[oldIndex++]!.length;
-      }
+  const parts: LinePart[] = [];
+  let oldFrom = 0, newFrom = 0, oldCursor = 0, newCursor = 0;
+  const editsUntil = (oldTo: number, newTo: number) => {
+    if (oldTo > oldFrom) parts.push({ kind: 'deleted', lines: oldLines.slice(oldFrom, oldTo) });
+    if (newTo > newFrom) parts.push({ kind: 'added', lines: newLines.slice(newFrom, newTo) });
+  };
+  const commonUntil = (oldTo: number, newTo: number) => {
+    for (; oldCursor < oldTo && newCursor < newTo; oldCursor++, newCursor++) {
+      // Only compare the line pairs supplied by the engine. The editor's final
+      // empty line is not a physical line; an EOF newline change must remain an edit.
+      if (oldLines[oldCursor] !== newLines[newCursor]) continue;
+      editsUntil(oldCursor, newCursor);
+      parts.push({ kind: 'context', lines: [oldLines[oldCursor]!] });
+      oldFrom = oldCursor + 1;
+      newFrom = newCursor + 1;
     }
-    oldOffset = oldEnd;
-    if (!part.removed) newOffset += part.value.length;
+  };
+  for (const change of diff.changes) {
+    commonUntil(Math.min(change.original.startLineNumber - 1, oldLines.length), Math.min(change.modified.startLineNumber - 1, newLines.length));
+    oldCursor = Math.min(change.original.endLineNumberExclusive - 1, oldLines.length);
+    newCursor = Math.min(change.modified.endLineNumberExclusive - 1, newLines.length);
   }
-  // Never trade away unchanged lines to merge actions or inflate the line statistics.
-  if (anchors.length < common) return block;
-  const result: Change[] = [];
-  let oldFrom = 0, newFrom = 0;
-  anchors.push([oldLines.length, newLines.length]);
-  for (const [oldTo, newTo] of anchors) {
-    if (oldTo > oldFrom) result.push({ value: oldLines.slice(oldFrom, oldTo).join(''), count: oldTo - oldFrom, removed: true, added: false });
-    if (newTo > newFrom) result.push({ value: newLines.slice(newFrom, newTo).join(''), count: newTo - newFrom, removed: false, added: true });
-    if (oldTo < oldLines.length) result.push({ value: oldLines[oldTo]!, count: 1, removed: false, added: false });
-    oldFrom = oldTo + 1;
-    newFrom = newTo + 1;
+  commonUntil(oldLines.length, newLines.length);
+  editsUntil(oldLines.length, newLines.length);
+  return { parts, mappings: diff.changes };
+}
+
+/** Project upstream character mappings; never run another matcher in the view. */
+function annotateRows(rows: DiffRow[], mappings: readonly DetailedLineRangeMapping[]): void {
+  const oldRows = new Map<number, DiffRow>(), newRows = new Map<number, DiffRow>();
+  const spans = new Map<DiffRow, { from: number; to: number }[]>();
+  const pairs = new Map<DiffRow, DiffRow | null>();
+  for (const row of rows) {
+    if (row.kind === 'context') continue;
+    if (row.oldLine !== null) oldRows.set(row.oldLine, row);
+    if (row.newLine !== null) newRows.set(row.newLine, row);
+    spans.set(row, []);
   }
-  return result;
+  const mark = (range: RangeMapping['originalRange'], side: Map<number, DiffRow>) => {
+    for (let line = range.startLineNumber; line <= range.endLineNumber; line++) {
+      const row = side.get(line);
+      if (!row) continue;
+      const from = line === range.startLineNumber ? range.startColumn - 1 : 0;
+      const to = line === range.endLineNumber ? range.endColumn - 1 : row.text.length;
+      if (from < to) spans.get(row)!.push({ from, to });
+    }
+  };
+  const pair = (oldLine: number, newLine: number) => {
+    const old = oldRows.get(oldLine), added = newRows.get(newLine);
+    if (!old || !added) return;
+    // Ambiguous many-to-one mappings stay unpaired rather than inventing a match.
+    for (const [row, other] of [[old, added], [added, old]] as const) {
+      pairs.set(row, pairs.has(row) && pairs.get(row) !== other ? null : other);
+    }
+  };
+  for (const mapping of mappings) {
+    for (const { originalRange: old, modifiedRange: added } of mapping.innerChanges!) {
+      mark(old, oldRows);
+      mark(added, newRows);
+      if ((old.startLineNumber === old.endLineNumber && added.startLineNumber === added.endLineNumber)
+        || (old.startColumn > 1 && added.startColumn > 1)) pair(old.startLineNumber, added.startLineNumber);
+      // A common suffix can identify a row after an inserted/deleted line.
+      if (old.endColumn <= (oldRows.get(old.endLineNumber)?.text.length ?? 0)
+        && added.endColumn <= (newRows.get(added.endLineNumber)?.text.length ?? 0)) pair(old.endLineNumber, added.endLineNumber);
+    }
+  }
+  for (const [row, ranges] of spans) row.inlineChanges = Object.freeze(ranges.map(range => Object.freeze(range)));
+  for (const [row, other] of pairs) {
+    if (other && pairs.get(other) === row) row.pairedLine = (row.kind === 'deleted' ? other.newLine : other.oldLine)!;
+  }
 }
 
 /** Pure deletions anchor to the following line, or the last line at EOF. */

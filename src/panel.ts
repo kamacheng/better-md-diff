@@ -33,7 +33,6 @@ interface HunkCard {
   heading: HTMLButtonElement;
   rows: HTMLElement[];
   pairs: Map<number, number>;
-  limited: boolean;
   hunk: DiffHunk;
   items: ChangeItem[];
 }
@@ -210,6 +209,12 @@ export class DiffPanel extends ItemView {
     if (reveal) revealDiffRow(this.body, row, this.pairedRow);
   }
 
+  /** Explicit source-flag navigation, unlike passive cursor following. */
+  revealChange(line: number, preferDeletion = false): boolean {
+    this.showLine(line, false, preferDeletion);
+    return this.activateChange(this.items[this.selected]);
+  }
+
   move(direction: -1 | 1): boolean {
     if (!this.items.length) return false;
     return this.activateChange(this.items[(this.selected + direction + this.items.length) % this.items.length]);
@@ -258,6 +263,13 @@ export class DiffPanel extends ItemView {
     this.contentEl.toggleClass('bmd-no-inline-highlights', !settings.inlineHighlights);
     this.contentEl.toggleClass('bmd-hide-whitespace', !settings.showWhitespace);
     const state = this.path ? this.host.store.get(this.path) : undefined;
+    if (state?.status === 'pending' && this.rendered) {
+      // Retain geometry and selection, but never allow operations on stale ranges.
+      this.pendingRender = true;
+      this.setFeedback('正在计算差异…');
+      for (const item of this.items) { item.revert.disabled = true; item.jump.disabled = true; }
+      this.updateProgress(); return;
+    }
     if (state?.status === 'ready' && this.rendered && state !== this.rendered && this.hasTextSelection()) {
       this.pendingRender = true;
       this.setFeedback('内容已更新；结束文本选择后刷新展示。');
@@ -270,13 +282,13 @@ export class DiffPanel extends ItemView {
       this.body.empty(); this.summaryKey = undefined;
       this.summary.empty();
       if (this.path) this.renderFileInfo(this.path);
-      this.summary.createDiv({ cls: 'bmd-message', text: !this.path ? t('打开一个 Markdown 文档以查看 Git 差异。') : state?.status === 'error' ? state.message : t('正在读取 Git…') });
+      this.summary.createDiv({ cls: 'bmd-message', text: !this.path ? t('打开一个 Markdown 文档以查看 Git 差异。') : state?.status === 'error' ? state.message : t(state?.status === 'pending' ? '正在计算差异…' : '正在读取 Git…') });
       this.updateProgress(); return;
     }
     const digits = String(Math.max(state.diff.lineCount, state.diff.lineCount - state.diff.added + state.diff.deleted)).length;
     this.contentEl.style.setProperty('--bmd-line-digits', `${Math.max(3, digits)}ch`);
     if (state !== this.rendered) this.reconcile(state);
-    const summaryKey = JSON.stringify([this.path, state.baseline.head, state.baseline.isNew, state.diff.added, state.diff.deleted, settings.inlineHighlights, settings.showWhitespace, this.cards.some((card) => card.limited)]);
+    const summaryKey = JSON.stringify([this.path, state.baseline.head, state.baseline.isNew, state.diff.added, state.diff.deleted, settings.inlineHighlights, settings.showWhitespace]);
     if (summaryKey !== this.summaryKey) {
       this.summaryKey = summaryKey; this.summary.empty();
       const heading = this.summary.createDiv({ cls: 'bmd-summary-heading' });
@@ -293,7 +305,6 @@ export class DiffPanel extends ItemView {
         if (state.diff.added) stats.createSpan({ cls: 'bmd-stat-added', text: `+${state.diff.added}`, attr: { title: t('+{count} 新增', { count: state.diff.added }) } });
         if (state.diff.deleted) stats.createSpan({ cls: 'bmd-stat-deleted', text: `−${state.diff.deleted}`, attr: { title: t('−{count} 删除', { count: state.diff.deleted }) } });
       }
-      if (this.cards.some((card) => card.limited)) this.summary.createDiv({ cls: 'bmd-hint', text: t('部分变更较大，已回退为整行高亮；完整增删内容仍保留。') });
     }
     this.updateProgress();
   }
@@ -323,8 +334,11 @@ export class DiffPanel extends ItemView {
     const buckets = new Map<string, HunkCard[]>();
     for (const card of this.cards) { const list = buckets.get(card.key) ?? []; list.push(card); buckets.set(card.key, list); }
     const plans = state.diff.hunks.map((hunk) => {
-      // Coordinates may change without changing the source text or its highlighting.
-      const key = JSON.stringify(hunk.rows.map((row) => [row.kind, row.text, row.noNewline]));
+      // Absolute coordinates may move; cached paint and pairing must still match.
+      const oldPositions = new Map(hunk.rows.map((row, index) => [row.oldLine, index]));
+      const newPositions = new Map(hunk.rows.map((row, index) => [row.newLine, index]));
+      const key = JSON.stringify(hunk.rows.map((row) => [row.kind, row.text, row.noNewline, row.inlineChanges,
+        row.pairedLine === undefined ? null : (row.kind === 'deleted' ? newPositions : oldPositions).get(row.pairedLine)]));
       return { hunk, key, card: buckets.get(key)?.shift() };
     });
     const highlights = highlightHunks(plans.filter((plan) => !plan.card).map((plan) => plan.hunk));
@@ -385,7 +399,7 @@ export class DiffPanel extends ItemView {
   private createCard(hunk: DiffHunk, key: string, highlights: InlineHighlights, snapshot: ReadyDiffState, changesByRow: Map<DiffRow, LineChange>): HunkCard {
     const element = this.body.createDiv({ cls: 'bmd-diff-region' });
     const heading = element.createEl('h3', { cls: 'bmd-region-heading' }).createEl('button', { cls: 'bmd-region-jump', attr: { type: 'button' } });
-    const card: HunkCard = { key, element, heading, rows: [], pairs: new Map(), limited: highlights.limited, hunk, items: [] };
+    const card: HunkCard = { key, element, heading, rows: [], pairs: new Map(), hunk, items: [] };
     heading.addEventListener('click', () => this.activateChange(card.items[0]));
     const itemsByChange = new Map<LineChange, ChangeItem>();
     const lines = element.createDiv({ cls: 'bmd-lines' });

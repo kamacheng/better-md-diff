@@ -96,6 +96,8 @@
 /* Keep editor wrapping stable while stale markers disappear and fresh diffs arrive. */
 .cm-gutter.bmd-gutter { width: 32px; min-width: 32px; max-width: 32px; }
 .bmd-gutter .cm-gutterElement { padding: 0; }
+/* Continuations fill the host's list spacing; keep native padding on flag rows. */
+.bmd-gutter .cm-gutterElement:has(> .bmd-gutter-range:not(.bmd-gutter-range--start):not(.bmd-gutter-range--block)) { padding-top: 0 !important; }
 .bmd-gutter-range { position: relative; width: 32px; height: 100%; }
 .bmd-gutter-range--added { --bmd-marker-color: color-mix(in srgb, var(--text-success) 50%, var(--text-normal)); }
 .bmd-gutter-range--deleted { --bmd-marker-color: color-mix(in srgb, var(--text-error) 70%, var(--text-normal)); }
@@ -104,7 +106,8 @@
 .bmd-gutter-range--start::before { top: calc(var(--bmd-source-line-height) / 2); }
 .bmd-gutter-range--end::before { bottom: calc(var(--bmd-source-line-height) / 2); }
 .bmd-gutter-range--end::after { content: ''; position: absolute; left: 8px; bottom: calc(var(--bmd-source-line-height) / 2); width: 7px; height: 2px; background: var(--bmd-marker-color); pointer-events: none; }
-.bmd-gutter-range--deleted::before, .bmd-gutter-range--deleted::after, .bmd-gutter-range--block::before, .bmd-gutter-range--block::after { content: none; }
+.bmd-gutter-range--deleted::before, .bmd-gutter-range--deleted::after, .bmd-gutter-range--block::before, .bmd-gutter-range--block::after,
+.bmd-gutter-range--single::before, .bmd-gutter-range--single::after { content: none; }
 .bmd-gutter .bmd-gutter-marker { position: absolute; z-index: 1; isolation: isolate; top: calc(var(--bmd-source-line-height) / 2); left: 2px; transform: translateY(-50%); display: block; width: 28px; min-width: 28px; max-width: 28px; height: min(20px, var(--bmd-source-line-height)); min-height: 0; margin: 0; padding: 0 6px 0 1px; border: 0; border-radius: 2px; box-shadow: none; background: transparent; color: var(--background-primary); font-family: var(--font-monospace); font-size: var(--font-ui-smaller); font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; text-align: center; cursor: pointer; }
 .bmd-gutter-marker::before { content: ''; position: absolute; z-index: -1; inset: 0; border-radius: 2px; background: var(--bmd-marker-color); clip-path: polygon(0 0, 72% 0, 100% 50%, 72% 100%, 0 100%); }
 .bmd-gutter-label { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

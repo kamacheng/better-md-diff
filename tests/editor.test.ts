@@ -31,6 +31,7 @@ describe('CodeMirror source and live-preview extension', () => {
     expect(document.querySelector('.cm-line.bmd-line--modified')).toBeNull();
     const button = document.querySelector<HTMLButtonElement>('.bmd-gutter-marker--modified');
     expect(button?.textContent).toBe('~1');
+    expect(button?.parentElement?.classList.contains('bmd-gutter-range--single')).toBe(true);
     expect(button?.getAttribute('aria-label')).toContain('修改当前 1 行');
     button?.click();
     expect(open).toHaveBeenCalledWith('note.md', 0, false);
@@ -96,6 +97,30 @@ describe('CodeMirror source and live-preview extension', () => {
     view = new EditorView({ parent: document.body, state: EditorState.create({ doc: after, extensions: [block, editorDiffExtension({ store, getPath: () => 'note.md', enabled: () => true, open: vi.fn(), select: vi.fn() })] }) });
     expect(document.querySelectorAll('.bmd-gutter-marker--modified')).toHaveLength(1);
     expect(document.querySelector('.bmd-gutter-range--block')?.textContent).toBe('~1');
+  });
+
+  it.each([false, true])('does not repeat a range flag across a fully covered table (table only = %s)', async tableOnly => {
+    const table = '| A | B |\n| --- | --- |\n| value | value |\n';
+    const oldContent = tableOnly ? 'Old label.\nOld format.\nOld value.\n' : 'Old title.\nOld label.\nOld format.\nOld value.\nOld tail.\n';
+    const newContent = tableOnly ? table : 'New title.\n' + table + 'New tail.\n';
+    const after = 'Keep before.\n' + newContent + 'Keep after.\n';
+    class Table extends WidgetType {
+      toDOM(): HTMLElement { const el = document.createElement('div'); el.textContent = 'Rendered table'; return el; }
+    }
+    const from = after.indexOf(table);
+    const block = StateField.define({
+      create: () => Decoration.set([Decoration.replace({ widget: new Table(), block: true }).range(from, from + table.length)]),
+      update: value => value,
+      provide: field => EditorView.decorations.from(field),
+    });
+    await setup('Keep before.\n' + oldContent + 'Keep after.\n', after, [block]);
+    const flags = document.querySelectorAll('.bmd-gutter-marker');
+    expect(Array.from(flags, flag => flag.textContent)).toEqual([tableOnly ? '~3' : '~5']);
+    expect(document.querySelector('.bmd-gutter-range--block')).toBeNull();
+    expect(document.querySelector('.bmd-gutter-range--single')).toBeNull();
+    expect(document.querySelectorAll('.bmd-gutter-range--start')).toHaveLength(1);
+    expect(document.querySelectorAll('.bmd-gutter-range--end')).toHaveLength(1);
+    expect(view!.state.doc.toString()).toBe(after);
   });
 
   it.each([

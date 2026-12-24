@@ -48,6 +48,7 @@ class DiffMarker extends GutterMarker {
     if (this.start) element.classList.add('bmd-gutter-range--start');
     if (this.end) element.classList.add('bmd-gutter-range--end');
     if (this.blockCount) element.classList.add('bmd-gutter-range--block');
+    if (added === 1) element.classList.add('bmd-gutter-range--single');
     if (kind === 'deleted') element.classList.add(`bmd-gutter-range--${this.boundary}`);
     if (!this.start && !this.blockCount) { element.setAttribute('aria-hidden', 'true'); return element; }
     const button = element.createEl('button', { cls: `bmd-gutter-marker bmd-gutter-marker--${kind}`, attr: { type: 'button' } });
@@ -126,9 +127,10 @@ export function editorDiffExtension(host: EditorDiffHost): Extension {
       let count = 1;
       while (this.spans[low + count] && this.spans[low + count]!.from <= to) count++;
       const doc = this.view.state.doc;
-      // A rendered/folded block has no reliable per-source-line geometry. Show its first
-      // change with an explicit block label, not a misleading rail over unrelated content.
-      const block = widget || count > 1 || doc.lineAt(from).number !== doc.lineAt(to).number;
+      // A single change covering the whole widget can continue its existing rail.
+      // Partial/mixed blocks lack per-line geometry: retain the labeled block flag.
+      const covered = count === 1 && span.change.kind !== 'deleted' && span.from <= from && span.to >= to;
+      const block = !covered && (widget || count > 1 || doc.lineAt(from).number !== doc.lineAt(to).number);
       const boundary = span.change.from >= doc.lines ? 'after' : from === 0 ? 'first' : 'before';
       const path = this.path;
       return new DiffMarker(span, span.from >= from, span.to <= to, block ? count : 0, boundary, this.view.defaultLineHeight,

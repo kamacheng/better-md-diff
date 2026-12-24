@@ -5,6 +5,8 @@ import { DIFF_ICON, DIFF_VIEW, DiffPanel } from './panel';
 import { DiffSettingTab } from './settings';
 import { DEFAULT_SETTINGS, normalizeSettings, type DiffSettings } from './options';
 import { DiffStore, type ReadyDiffState } from './store';
+import { BackgroundDiff } from './background-diff';
+import workerSource from 'bmd:diff-worker';
 import { normalizeText, type LineChange } from './diff';
 import { executeChangeRevert } from './revert';
 import { RevertChangeModal } from './revert-modal';
@@ -42,7 +44,9 @@ export default class BetterMdDiff extends Plugin {
     }
     this.reader = new GitBaselineReader(adapter.getBasePath(), this.settings.gitPath, this.settings);
     this.register(() => this.reader.dispose());
-    this.store = new DiffStore((path) => this.reader.read(path), this.settings.contextLines, this.settings);
+    const background = new BackgroundDiff(workerSource);
+    this.register(() => background.dispose());
+    this.store = new DiffStore((path) => this.reader.read(path), this.settings.contextLines, this.settings, background.compute);
     this.register(() => this.store.dispose());
     this.registerView(DIFF_VIEW, (leaf) => new DiffPanel(leaf, {
       store: this.store,
@@ -67,7 +71,7 @@ export default class BetterMdDiff extends Plugin {
       setTooltip(ribbon, t('查看当前文档的 Git 差异'));
       if (requireApiVersion('1.13.0')) settingsTab.update();
       else if (settingsTab.containerEl.isShown()) settingsTab.renderLegacy();
-      this.store.updatePresentation(this.settings.contextLines);
+      void this.store.updatePresentation(this.settings.contextLines);
       this.updateStatus();
     }));
     const addCommand = (name: MessageKey, command: Omit<Command, 'name'>) => {
@@ -255,7 +259,10 @@ export default class BetterMdDiff extends Plugin {
     if (leaf.view instanceof DiffPanel) {
       leaf.view.setFile(path);
       await this.refresh(path, true);
-      if (targetLine !== undefined && this.selectedPath === path) leaf.view.showLine(targetLine, true, preferDeletion);
+      if (targetLine !== undefined && this.selectedPath === path) {
+        if (line !== undefined) leaf.view.revealChange(targetLine, preferDeletion);
+        else leaf.view.showLine(targetLine);
+      }
     }
   }
 
@@ -333,7 +340,8 @@ export default class BetterMdDiff extends Plugin {
     if (this.stopped) return;
     this.syncLanguage();
     this.restartPolling();
-    this.store.updatePresentation(this.settings.contextLines, this.settings);
+    await this.store.updatePresentation(this.settings.contextLines, this.settings);
+    if (this.stopped) return;
     if (this.appliedReadSettings.gitPath !== this.settings.gitPath || this.appliedReadSettings.maxFileMiB !== this.settings.maxFileMiB || this.appliedReadSettings.maxLines !== this.settings.maxLines) {
       this.appliedReadSettings = { ...this.settings };
       this.revertModal?.close();

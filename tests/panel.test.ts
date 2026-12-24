@@ -9,6 +9,8 @@ import { LocalizedError, setLanguage } from '../src/i18n';
 import { prepareChangeRevert } from '../src/revert';
 import { selectedDiffText } from '../src/diff-copy';
 import paragraphs from './fixtures/blank-alignment.json';
+import { computeDiff, type DocumentDiff } from '../src/diff';
+import type { DiffComputation } from '../src/background-diff';
 
 installObsidianDom(document);
 let panel: DiffPanel;
@@ -16,8 +18,8 @@ let store: DiffStore;
 afterEach(() => { panel?.unload(); store?.dispose(); setLanguage('zh-CN'); document.getSelection()?.removeAllRanges(); document.body.replaceChildren(); });
 const before = Array.from({ length: 24 }, (_, i) => `line ${i}\n`).join('');
 const current = before.replace('line 1\n', 'first change\n').replace('line 20\n', 'last change\n');
-async function setup(refresh = async () => {}) {
-  store = new DiffStore(async () => ({ content: before, head: 'abc', isNew: false }));
+async function setup(refresh = async () => {}, calculate?: DiffComputation) {
+  store = new DiffStore(async () => ({ content: before, head: 'abc', isNew: false }), 3, DEFAULT_SETTINGS, calculate);
   await store.refresh('note.md', current);
   const settings = { ...DEFAULT_SETTINGS };
   const navigate = vi.fn(), revert = vi.fn();
@@ -28,6 +30,29 @@ async function setup(refresh = async () => {}) {
 }
 
 describe('diff panel integration', () => {
+  it('keeps the visible snapshot and scroll position but disables actions during background computation', async () => {
+    let resolve!: (diff: DocumentDiff) => void;
+    const pending = new Promise<DocumentDiff>(done => { resolve = done; });
+    const calculate: DiffComputation = (old, text, context) => text === current ? computeDiff(old, text, context) : pending;
+    const { navigate, revert } = await setup(undefined, calculate);
+    const body = document.querySelector<HTMLElement>('.bmd-diff-body')!;
+    const row = document.querySelector('.bmd-row-text');
+    body.scrollTop = 100;
+    const text = current + 'added\n';
+    const refresh = store.refresh('note.md', text);
+    expect(store.get('note.md')?.status).toBe('pending');
+    expect(document.querySelector('.bmd-row-text')).toBe(row);
+    expect(body.scrollTop).toBe(100);
+    expect(document.querySelector('.bmd-feedback')?.textContent).toContain('正在计算');
+    for (const button of Array.from(document.querySelectorAll<HTMLButtonElement>('.bmd-revert, .bmd-change-title, .bmd-region-jump, .bmd-next'))) expect(button.disabled).toBe(true);
+    expect(panel.revealChange(20)).toBe(false);
+    expect(navigate).not.toHaveBeenCalled(); expect(revert).not.toHaveBeenCalled();
+    resolve(computeDiff(before, text)); await refresh;
+    expect(document.querySelector('.bmd-feedback')?.textContent).toBe('');
+    expect(document.querySelector<HTMLButtonElement>('.bmd-revert')?.disabled).toBe(false);
+    expect(body.scrollTop).toBe(100);
+  });
+
   it('counts three independent changes across two reading groups without merging navigation or restoration', async () => {
     const { navigate, revert } = await setup();
     const text = current.replace('line 3\n', 'nearby change\n');
@@ -211,6 +236,32 @@ describe('diff panel integration', () => {
     expect(document.querySelector<HTMLButtonElement>('.bmd-region-jump')!.disabled).toBe(false);
     expect(document.querySelector('.bmd-progress')?.textContent).toBe('改动 1 / 3');
     expect(document.querySelectorAll('.bmd-region-heading')[1]?.textContent).toBe('当前 18–25 行 · 2 处改动');
+  });
+
+  it.each([true, false])('centers a source flag target with source linkage = %s', async follow => {
+    const { settings, navigate } = await setup();
+    settings.followNavigation = follow;
+    const body = document.querySelector<HTMLElement>('.bmd-diff-body')!;
+    Object.defineProperties(body, { clientHeight: { value: 200 }, scrollHeight: { value: 1000 } });
+    vi.spyOn(body, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 400, 200));
+    vi.spyOn(document.querySelectorAll('.bmd-change')[1]!, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 220, 400, 60));
+    body.scrollTop = 100;
+    const flag = document.createElement('button'); document.body.append(flag); flag.focus();
+    expect(panel.revealChange(20)).toBe(true);
+    expect(document.querySelector('.bmd-progress')?.textContent).toBe('改动 2 / 2');
+    expect(body.scrollTop).toBe(150);
+    expect(document.activeElement).toBe(flag);
+    if (follow) expect(navigate).toHaveBeenCalledWith('note.md', 20, false, true);
+    else expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('rejects source flag activation while a stale text selection postpones rendering', async () => {
+    const { navigate } = await setup();
+    const range = document.createRange(); range.selectNodeContents(document.querySelector('.bmd-row-text')!);
+    document.getSelection()!.addRange(range);
+    await store.refresh('note.md', current + 'later\n');
+    expect(panel.revealChange(20)).toBe(false);
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it('keeps passive cursor following and refreshes on nearest/no-scroll behavior', async () => {

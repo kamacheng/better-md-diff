@@ -87,6 +87,7 @@ try:
         page.locator('.modal-container').wait_for(state='hidden')
         page.set_viewport_size({'width': 1160, 'height': 850})
         page.on('pageerror', lambda error: report.setdefault('page_errors', []).append(str(error)))
+        page.on('console', lambda message: report.setdefault('console_errors', []).append(message.text) if message.type == 'error' else None)
         page.evaluate("""async () => {
           const leaf = app.workspace.getLeaf(false);
           await leaf.openFile(app.vault.getAbstractFileByPath('layout.md'));
@@ -94,7 +95,9 @@ try:
           app.workspace.leftSplit.collapse();
           await app.plugins.plugins['better-md-diff'].openDiff('layout.md');
         }""")
-        page.wait_for_function("app.plugins.plugins['better-md-diff'].store.get('layout.md')?.status === 'ready'")
+        page.wait_for_function("['ready','error'].includes(app.plugins.plugins['better-md-diff'].store.get('layout.md')?.status)")
+        initial = page.evaluate("() => { const s=app.plugins.plugins['better-md-diff'].store.get('layout.md'); return {status:s.status,message:s.message}; }")
+        assert initial['status'] == 'ready', initial
         if args.condition == 'no-markers':
             page.evaluate("async () => { const p = app.plugins.plugins['better-md-diff']; p.settings.showMarkers = false; await p.applySettings(); }")
         elif args.condition == 'no-follow':
@@ -143,7 +146,18 @@ try:
             }""")
             action()
             if args.condition != 'disabled':
-                page.wait_for_function("() => { const state = app.plugins.plugins['better-md-diff'].store.get('layout.md'); return state?.status === 'ready' && state.current === app.workspace.getLeavesOfType('markdown')[0].view.editor.getValue(); }")
+                page.wait_for_function("() => { const state = app.plugins.plugins['better-md-diff'].store.get('layout.md'); return state?.status === 'error' || (state?.status === 'ready' && state.current === app.workspace.getLeavesOfType('markdown')[0].view.editor.getValue()); }")
+                if page.evaluate("app.plugins.plugins['better-md-diff'].store.get('layout.md').status") == 'error':
+                    report['failure_state'] = page.evaluate("""() => {
+                      const state = app.plugins.plugins['better-md-diff'].store.get('layout.md');
+                      return {status:state.status, message:state.message,
+                        current:app.workspace.getLeavesOfType('markdown')[0].view.editor.getValue(),
+                        panelText:document.querySelector('.bmd-panel')?.textContent,
+                        markers:document.querySelectorAll('.bmd-gutter-marker').length,
+                        restoreButtons:document.querySelectorAll('.bmd-revert:not([disabled])').length};
+                    }""")
+                    page.screenshot(path=str(case / 'failure.png'))
+                    raise AssertionError(f"{name}: diff failed: {report['failure_state']['message']}")
             page.wait_for_timeout(1100)
             frames = page.evaluate('() => { window.captureLayout = false; cancelAnimationFrame(window.layoutFrameRequest); return window.layoutFrames; }')
             report['frames'][name] = frames

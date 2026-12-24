@@ -146,7 +146,7 @@ The 0.4.0 candidate also passed `npm run check` (225 tests), fresh English/Chine
 
 The earlier personal work has been merged into `main`, and the user has authorized the 0.4.0 community release after trying the updated UI. Both READMEs now document flags, colors, change/group counts and navigation. Only the implemented local-HEAD workflow is advertised; the review/storage foundations remain unconnected to the entrypoint and GitLab is not enabled. Validation and recording still use isolated vaults; no real-vault installation is part of this process.
 
-### Repeated-blank paragraph alignment (0.4.1)
+### Repeated-blank paragraph alignment (published 0.4.1; historical)
 
 A generated [paragraph fixture](../tests/fixtures/blank-alignment.json) reproduced the reported `~3`, `~5`, `−6` pattern: the line diff matched the wrong repeated blank lines, so unrelated old/new paragraphs became one action. The complete diff was reversible, but restoring a single item could remove a neighboring edited paragraph or insert its old counterpart elsewhere. This gap was not covered by the 0.4.0 tests.
 
@@ -159,3 +159,27 @@ The fix retains jsdiff's line comparison and all nonblank common anchors. Small 
 Fresh **0.4.1 release-candidate** checks also passed: `npm ci`, `RELEASE_TAG=0.4.1 npm run check`, English/Chinese host runs (`host-1o46acr7` / `host-cumoi4mk`, 43 checks each), long-document / 1,000-line-deletion stability (`stability-vtchprjf` / `stability-09o_7go4`), and 36 whitespace cases (`whitespace-46qjl0dn`). The three installed files in those isolated host/stability vaults match the release-candidate build byte for byte. Production audit remains clear; the three documented moderate development-only findings are unchanged.
 
 The user has authorized committing, pushing and publishing this fix as 0.4.1. The new release follows the official tag-triggered build, attested draft and verification gate; the 0.4.0 tag/assets and real vaults are not modified. Dependencies and the minimum host version remain unchanged. The README recording still accurately identifies its 0.4.0 build; it is not relabeled as a new recording.
+
+### Unreleased native VS Code strategy
+
+The later local migration removes the 0.4.1 custom alignment policy and uses `vscode-diff@3.0.1` for line boundaries and character highlighting. The user explicitly accepted native change ranges rather than paragraph identity. Complete restore previews, freshness checks and native undo remain required. See [the migration evaluation](diff-engine-evaluation.md#current-validation-and-remaining-performance-gate) for 255 passing tests, 45 checks in each host language, and the **still-failing large-deletion/edit performance case**. Neither this source migration nor those new checks are part of the published 0.4.1 release or the 0.4.0 recording.
+
+### Heading flags, continuous rails and flag navigation (unreleased)
+
+Three further user screenshots exposed presentation/navigation issues, reproduced with generated notes in fresh profiles rather than the user's vault:
+
+- A one-line heading still drew a multi-line end cap; its larger rendered height made the short tail visible. Single logical-line additions/modifications now use only a flag.
+- Live Preview adds spacing to list gutter rows. Per-row rails stopped at the padded content box, leaving **1.1875px** gaps (and **4px** with larger list spacing). Only continuation rows now fill that padding; first flags retain host positioning, independent changes remain separated, and the fixed 32px gutter/source layout are unchanged.
+- A single change spanning a complete rendered table repeated its count at the widget (`~18` appeared twice). A wholly covered widget now continues the existing range. Partially covered or mixed-change widgets retain the conservative labeled block flag, without inventing per-cell boundaries.
+- Source flags called the passive row-reveal path. Explicit flag activation now uses the same change-centering path as panel navigation, respecting the existing linkage setting, now labeled **Follow active navigation in the editor**. Passive cursor movement, typing and refresh still avoid forced centering. The native diff engine, its grouping, and restoration scopes are unchanged.
+
+Verification of the final local build:
+
+- **260 tests / 16 files**, lint, types, build and local release consistency pass (`.test-vault/heading-check-final.log`). No version bump or release was performed.
+- `scripts/check-heading-navigation.py`: `heading-navigation-g0buqi4k` passes Source/Live Preview, mouse/Enter, linkage on/off, single headings, list-spacing variations, separate ranges, an 18-line change spanning a heading/list/table, passive typing/cursor behavior and native undo. No source content is changed by navigation. Right-side centering error is **0.78125px**; source positioning matches the host's own centered position exactly. Live Preview heading glyphs have the same approximately **5px** midpoint offset as native navigation; no private renderer patch or delayed recentering was added.
+- The same final harness against the archived unfixed build fails (`heading-navigation-84to13pc`), including the actual Live Preview `['~18', '~18']` duplication and rail gaps. Earlier failed runs, including an initial mode-readiness wait and an overly strict glyph-midpoint assertion, remain preserved. The final source check compares against the measured native centered position, not a relaxed arbitrary scroll target.
+- Full English/Chinese host checks: **45 each**, `host-6_8tytv5` / `host-3a7xeb72`; partial/mixed table and folded-block cases, default light/dark themes, navigation, previews and undo still pass.
+- Long-document stability: `stability-gp8c199a`, zero typing/external-write spread for cursor position, source left/width and gutter width. Whitespace layout: `whitespace-tpv411p3`, **36 cases** with the same final stylesheet.
+- All three plugin assets in the cited final host/stability vaults match the final local build byte for byte. `main.js`: 307,793 bytes, SHA-256 `c617739eade9ed6baf68bf59e6a80d00efe8a96cdb27883fd1378cba36ff97d1`; `styles.css`: 13,175 bytes, SHA-256 `350f50143d9956e68b7006e8dc65465ecb4afd386703805cbbae568ec3cf49f5`.
+
+These fixes are local only. User screenshots were not copied into the repository; no real vault/profile was read or modified, and no commit/push/release was made. The separate [large-deletion computation-time gate](diff-engine-evaluation.md#current-validation-and-remaining-performance-gate) remains unresolved; these UI checks do not turn that failure into a pass.

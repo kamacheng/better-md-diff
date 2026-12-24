@@ -30,7 +30,7 @@ for (const name of ['main.js', 'manifest.json', 'styles.css']) {
   assert(source.length > 0 && source.equals(asset), `Release asset differs: ${name}`);
 }
 const bundle = await readFile('main.js', 'utf8');
-for (const license of ['LICENSE', 'node_modules/diff/LICENSE']) {
+for (const license of ['LICENSE', 'node_modules/vscode-diff/LICENSE.txt', 'licenses/vscode.txt']) {
   assert(bundle.includes((await readFile(license, 'utf8')).trim()), `Missing bundled license: ${license}`);
 }
 const readme = await readFile('README.md', 'utf8');

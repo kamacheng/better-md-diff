@@ -39,8 +39,8 @@ export class DiffSettingTab extends PluginSettingTab {
         toggle('showWhitespace', '显示变化空白符', '变化空格显示 ·，Tab 显示 →，空行显示提示；复制仍得到原始 Markdown。'),
       ] },
       { type: 'group', heading: t('定位联动'), items: [
-        toggle('followEditor', '左侧选行定位右侧', '只联动已打开的面板，不抢编辑焦点，也不会自动打开面板。'),
-        toggle('followNavigation', '右侧导航定位原文', '点击上一处/下一处、区块标题或改动行号时，同步定位原文；已显示的文档保持原模式和按钮焦点。'),
+        toggle('followEditor', '左侧选行定位右侧', '只联动已打开的面板，必要时滚动但不强制居中；不抢编辑焦点，也不会自动打开面板。'),
+        toggle('followNavigation', '主动导航定位原文', '点击编辑区旗标、上一处/下一处、区块标题或改动行号时，居中定位原文；已显示的文档保持原模式和按钮焦点。'),
       ] },
       { type: 'group', heading: t('刷新节奏'), items: [
         slider('editDelayMs', '编辑后刷新延迟', '最后一次编辑后等待多久更新差异；数值越小，刷新越及时。', 'ms'),

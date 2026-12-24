@@ -25,6 +25,12 @@ describe('intraline highlights in the diff panel', () => {
     }
   });
 
+  it('uses upstream word boundaries rather than computing another character diff', () => {
+    const { changed } = compare('value foobar\n', 'value fizzar\n');
+    expect(changed('deleted')).toEqual(['foobar']);
+    expect(changed('added')).toEqual(['fizzar']);
+  });
+
   it('highlights only a removed Chinese phrase, not the rest of the line', () => {
     const { changed } = compare('仅为验证对照组，不是备选方案。\n', '仅为验证对照组。\n');
     expect(changed('deleted')).toEqual(['，不是备选方案']);
@@ -36,8 +42,8 @@ describe('intraline highlights in the diff panel', () => {
     expect(text.changed('deleted')).toEqual(['1']);
     expect(text.changed('added')).toEqual(['2和宝石']);
     const code = compare('greet("World");\n', 'greet("World", 3); // Hello!\n');
-    expect(code.changed('deleted')).toEqual(['']);
-    expect(code.changed('added')).toEqual([', 3 // Hello!']);
+    expect(code.changed('deleted')).toEqual([');']);
+    expect(code.changed('added')).toEqual([', 3); // Hello!']);
   });
 
   it('isolates the two trailing spaces added by save-time formatting', () => {
@@ -77,12 +83,12 @@ describe('intraline highlights in the diff panel', () => {
     expect(rows.filter((row) => row.kind !== 'context').every((row) => result.segments.get(row)!.every((segment) => !segment.changed))).toBe(true);
   });
 
-  it('bounds expensive intraline work, retaining correct line-level changes', () => {
-    const before = 'a'.repeat(21_000);
-    const after = 'b'.repeat(21_000);
-    const { rows, result } = compare(before, after);
-    expect(result.limited).toBe(true);
-    for (const row of rows) expect(result.segments.get(row)).toEqual([{ text: row.text, changed: true }]);
+  it('uses upstream character ranges for long rows without a second refinement budget', () => {
+    const before = 'a'.repeat(21_000) + ' old';
+    const after = 'a'.repeat(21_000) + ' new';
+    const { changed } = compare(before, after);
+    expect(changed('deleted')).toEqual(['old']);
+    expect(changed('added')).toEqual(['new']);
   });
 
   it('displays corresponding old and new rows next to each other without mutating the diff', () => {
@@ -102,11 +108,32 @@ describe('intraline highlights in the diff panel', () => {
     expect(pairDiffRows(rows, result.pairs).map((row) => row.text)).toEqual(['alpha old', 'alpha new', 'inserted line', 'beta old', 'beta new']);
   });
 
-  it('still pairs large replacements when intraline highlighting falls back', () => {
-    const { rows, result } = compare('a'.repeat(21_000), 'b'.repeat(21_000));
-    expect(result.limited).toBe(true);
+  it('uses upstream mapping boundaries to pair long changed rows', () => {
+    const { rows, result } = compare('a'.repeat(21_000) + ' old', 'a'.repeat(21_000) + ' new');
     expect(result.pairs.get(rows[0]!)).toBe(rows[1]);
     expect(pairDiffRows(rows, result.pairs)).toEqual(rows);
+  });
+
+  it('never loses or duplicates source rows when projecting native mappings with repeated text', () => {
+    let seed = 73;
+    const random = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32;
+    const pool = ['', 'Alpha', 'Beta', 'Gamma', '中文 👩‍💻', 'same text', '| A | B |'];
+    for (let sample = 0; sample < 120; sample++) {
+      const old: string[] = [], current: string[] = [];
+      for (let index = 0; index < 20; index++) {
+        const line = pool[Math.floor(random() * pool.length)]!;
+        old.push(line);
+        if (random() < 0.2) current.push('new row');
+        if (random() < 0.2) continue;
+        current.push(random() < 0.5 ? '1' + line : line);
+      }
+      const { rows, result } = compare(old.join('\n'), current.join('\n'));
+      const display = pairDiffRows(rows, result.pairs);
+      expect(display).toHaveLength(rows.length);
+      expect(new Set(display)).toEqual(new Set(rows));
+      for (const kind of ['context', 'deleted', 'added']) expect(display.filter(row => row.kind === kind)).toEqual(rows.filter(row => row.kind === kind));
+      for (const row of rows) expect(result.segments.get(row)!.map(segment => segment.text).join('')).toBe(row.text);
+    }
   });
 
   it('renders deeper highlights and visible whitespace without changing copied text', () => {

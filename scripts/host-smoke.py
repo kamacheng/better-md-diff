@@ -66,11 +66,16 @@ alignment = json.loads((repo / 'tests' / 'fixtures' / 'blank-alignment.json').re
 alignment_before = '\n'.join(alignment['before'])
 alignment_current = '\n'.join(alignment['after'])
 (vault / 'alignment.md').write_text(alignment_before, encoding='utf-8')
+native = json.loads((repo / 'tests' / 'fixtures' / 'native-boundaries.json').read_text(encoding='utf-8'))
+(vault / 'native.md').write_text(native['before'], encoding='utf-8')
+heading_before = '# Example\n\nOld reset.\n\n## 3.4 Save\n\nOld save.\n'
+heading_current = heading_before.replace('Old reset.', 'New reset.').replace('Old save.', 'New save.')
+(vault / 'heading.md').write_text(heading_before, encoding='utf-8')
 large = ''.join(f'{i:05d} ' + 'abcdefghij ' * 8 + '\n' for i in range(30_000))
 clean_path = '版本规划/修订/2026-09-18/功能规划-修订-2026-09-18.md'
 (vault / clean_path).parent.mkdir(parents=True)
 (vault / clean_path).write_text('# Generated clean example\n', encoding='utf-8')
-for command in [['init', '-q'], ['config', 'user.name', 'Smoke Test'], ['config', 'user.email', 'smoke@example.invalid'], ['config', 'commit.gpgsign', 'false'], ['config', 'core.autocrlf', 'false'], ['add', 'sample.md', 'items.md', 'navigation.md', 'spaces.md', 'flags.md', 'blocks.md', 'alignment.md', clean_path], ['commit', '-qm', 'baseline']]:
+for command in [['init', '-q'], ['config', 'user.name', 'Smoke Test'], ['config', 'user.email', 'smoke@example.invalid'], ['config', 'commit.gpgsign', 'false'], ['config', 'core.autocrlf', 'false'], ['add', 'sample.md', 'items.md', 'navigation.md', 'spaces.md', 'flags.md', 'blocks.md', 'alignment.md', 'native.md', 'heading.md', clean_path], ['commit', '-qm', 'baseline']]:
     subprocess.run(['git', *command], cwd=vault, check=True, capture_output=True)
 (vault / 'navigation.md').write_text(nav_current, encoding='utf-8')
 with socket.socket() as sock:
@@ -495,7 +500,59 @@ try:
                 page.evaluate("app.plugins.plugins['better-md-diff'].openDiff('alignment.md')")
                 page.wait_for_function("text => app.plugins.plugins['better-md-diff'].store.get('alignment.md')?.current === text && document.querySelectorAll('.bmd-change').length === 2", arg=alignment_current)
         page.evaluate("async () => { const leaf = app.workspace.getLeavesOfType('markdown')[0]; await leaf.setViewState({type:'markdown',state:{file:'alignment.md',mode:'source',source:true}}); }")
-        report['checks'].append('repeated blanks keep old/new paragraphs paired, show only ~3/~5 flags, and restore either group independently with native undo in source and Live Preview')
+        report['checks'].append('the original blank fixture retains its native ~3/~5 scopes, row adjacency and per-item restoration with undo in source and Live Preview')
+        for source in [True, False]:
+            page.evaluate("""async ([text, source]) => {
+              const leaf = app.workspace.getLeavesOfType('markdown')[0];
+              await leaf.openFile(app.vault.getAbstractFileByPath('native.md'));
+              await leaf.setViewState({type:'markdown',state:{file:'native.md',mode:'source',source}});
+              leaf.view.editor.setValue(text);
+              await app.plugins.plugins['better-md-diff'].openDiff('native.md');
+            }""", [native['after'], source])
+            page.wait_for_function("text => app.plugins.plugins['better-md-diff'].store.get('native.md')?.current === text && document.querySelectorAll('.bmd-change').length === 2", arg=native['after'])
+            page.wait_for_function("JSON.stringify([...document.querySelectorAll('.bmd-gutter-marker')].map(el => el.textContent)) === JSON.stringify(['~3','~1'])")
+            expected_previews = [('1Alpha\n1\n1Beta\n', 'Alpha\n'), ('1Gamma\n', 'Beta\n\nGamma\n')]
+            for index, (current_preview, head_preview) in enumerate(expected_previews):
+                page.locator('.bmd-revert').nth(index).click()
+                assert page.locator('.bmd-revert-preview--added').text_content() == current_preview
+                assert page.locator('.bmd-revert-preview--deleted').text_content() == head_preview
+                assert page.locator('.bmd-revert-preview').evaluate_all("els => els.every(el => el.tabIndex === 0 && el.getAttribute('aria-label'))")
+                assert ('不一定对应一个段落' if chinese else 'may not correspond to a single paragraph') in page.locator('.modal').inner_text()
+                if index == 0:
+                    page.wait_for_function("document.querySelectorAll('.notice').length === 0", timeout=20000)
+                    page.locator('.modal').screenshot(path=str(case / ('native-scope-source.png' if source else 'native-scope-live-preview.png')))
+                    page.get_by_role('button', name='取消' if chinese else 'Cancel', exact=True).click()
+                    assert page.evaluate("app.workspace.getLeavesOfType('markdown')[0].view.editor.getValue()") == native['after']
+                    page.locator('.bmd-revert').nth(index).click()
+                page.get_by_role('button', name=confirm_label, exact=True).click()
+                page.get_by_role('button', name=confirm_label, exact=True).wait_for(state='hidden')
+                page.wait_for_function("text => app.workspace.getLeavesOfType('markdown')[0].view.editor.getValue() === text", arg=native['restoreFirst' if index == 0 else 'restoreSecond'])
+                page.evaluate("app.workspace.getLeavesOfType('markdown')[0].view.editor.focus()")
+                page.keyboard.press('Meta+z' if os.sys.platform == 'darwin' else 'Control+z')
+                page.wait_for_function("text => app.workspace.getLeavesOfType('markdown')[0].view.editor.getValue() === text", arg=native['after'])
+                page.evaluate("app.plugins.plugins['better-md-diff'].openDiff('native.md')")
+                page.wait_for_function("text => app.plugins.plugins['better-md-diff'].store.get('native.md')?.current === text && document.querySelectorAll('.bmd-change').length === 2", arg=native['after'])
+        report['checks'].append('native ambiguous scopes are disclosed in complete previews; cancel, exact per-item restore and undo work in source and Live Preview')
+        page.evaluate("""async text => {
+          const leaf = app.workspace.getLeavesOfType('markdown')[0];
+          await leaf.openFile(app.vault.getAbstractFileByPath('heading.md'));
+          await leaf.setViewState({type:'markdown',state:{file:'heading.md',mode:'source',source:true}});
+          leaf.view.editor.setValue(text);
+          await app.plugins.plugins['better-md-diff'].openDiff('heading.md');
+        }""", heading_current)
+        page.wait_for_function("text => app.plugins.plugins['better-md-diff'].store.get('heading.md')?.current === text && document.querySelectorAll('.bmd-change').length === 2", arg=heading_current)
+        preceding_items = page.evaluate("app.plugins.plugins['better-md-diff'].store.get('heading.md').diff.changes.map(({from,to,added,deleted})=>({from,to,added,deleted}))")
+        page.evaluate("() => { const editor = app.workspace.getLeavesOfType('markdown')[0].view.editor; editor.setCursor({line:4,ch:6}); editor.focus(); }")
+        page.keyboard.type(' ')
+        heading_spaced = heading_current.replace('3.4 Save', '3.4  Save')
+        page.wait_for_function("text => app.plugins.plugins['better-md-diff'].store.get('heading.md')?.current === text && document.querySelectorAll('.bmd-change').length === 3", arg=heading_spaced)
+        assert page.evaluate("app.plugins.plugins['better-md-diff'].store.get('heading.md').diff.changes.filter(c=>c.from!==4).map(({from,to,added,deleted})=>({from,to,added,deleted}))") == preceding_items
+        page.locator('.bmd-revert').nth(1).click()
+        assert page.locator('.bmd-revert-preview--added').text_content() == '## 3.4  Save\n'
+        assert page.locator('.bmd-revert-preview--deleted').text_content() == '## 3.4 Save\n'
+        page.get_by_role('button', name='取消' if chinese else 'Cancel', exact=True).click()
+        assert page.evaluate("app.workspace.getLeavesOfType('markdown')[0].view.editor.getValue()") == heading_spaced
+        report['checks'].append('typing one heading space adds only its native one-line item and leaves pre-existing items unchanged')
         page.evaluate("app.workspace.getLeavesOfType('markdown')[0].openFile(app.vault.getAbstractFileByPath('items.md'))")
         page.evaluate("text => app.workspace.getLeavesOfType('markdown')[0].view.editor.setValue(text)", items_current)
         page.evaluate("app.plugins.plugins['better-md-diff'].openDiff('items.md')")
