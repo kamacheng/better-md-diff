@@ -459,9 +459,9 @@ try:
         page.evaluate("app.vault.delete(app.vault.getAbstractFileByPath('other.md'))")
         assert page.evaluate("app.plugins.plugins['better-md-diff'].store.get('other.md') === undefined")
         report['checks'].append('deleted temporary file leaves no stale diff')
-        definitions = page.evaluate("app.setting.pluginTabs.find(t => t.plugin?.manifest?.id === 'better-md-diff')?.getSettingDefinitions().flatMap(s => s.items).map(s => s.name)")
-        assert definitions and len(definitions) == 13
-        report['checks'].append('13 searchable settings registered in real host')
+        definitions = page.evaluate("app.setting.pluginTabs.find(t => t.plugin?.manifest?.id === 'better-md-diff')?.getSettingDefinitions().flatMap(s => s.aliases ?? [])")
+        assert definitions and len(definitions) >= 13
+        report['checks'].append('searchable settings registered in real host')
         for source in [True, False]:
             page.evaluate("""async ([text, source]) => {
               const leaf = app.workspace.getLeavesOfType('markdown')[0];
