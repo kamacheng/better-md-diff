@@ -1,5 +1,7 @@
 # Better MD Diff
 
+> **Archived:** This repository has been archived and is no longer actively maintained.
+
 [简体中文](README.zh-CN.md)
 
 Compare Markdown with **Git HEAD (the latest commit)** in Obsidian, highlight changed text, and restore individual changes after confirmation.

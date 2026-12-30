@@ -1,5 +1,7 @@
 # Better MD Diff
 
+> **已归档：** 本仓库已归档，不再继续维护。
+
 [English](README.md)
 
 在 Obsidian 中查看 Markdown 相对 **Git HEAD（最近一次提交）** 的增删，突出变化字词，并逐项确认还原。
